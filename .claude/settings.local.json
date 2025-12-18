@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(powershell \"Get-ChildItem -Recurse -File -Exclude .git | Where-Object {$_Length -gt 1MB} | Select-Object FullName, @{Name=''SizeMB'';Expression={[math]::Round($_Length/1MB,2)}} | Sort-Object SizeMB -Descending | Select-Object -First 20\")",
+      "Bash(dir:*)",
+      "Bash(findstr:*)",
+      "Bash(powershell \"(Get-Item Text2SQL_Evaluation_Dataset.xlsx).Length / 1MB\")",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(git push:*)",
+      "Bash(git lfs:*)",
+      "Bash(ls:*)",
+      "Bash(git reset:*)",
+      "Bash(git branch:*)",
+      "Bash(git filter-branch:*)",
+      "Bash(git reflog:*)",
+      "Bash(git gc:*)",
+      "Bash(git for-each-ref:*)",
+      "Bash(git update-ref:*)",
+      "Bash(FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch:*)",
+      "Bash(timeout 10 git ls-remote:*)",
+      "Bash(powershell \"Get-Content .env* | Select-String -Pattern ''BUDGET_SERVICE''\")"
+    ]
+  }
+}

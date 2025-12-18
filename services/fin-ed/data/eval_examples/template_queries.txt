@@ -1,0 +1,39 @@
+# RAG Evaluation Template Queries
+# One query per line. Comments (lines starting with #) are ignored.
+
+# Budgeting
+Làm thế nào để lập ngân sách cá nhân?
+Tôi nên phân bổ thu nhập như thế nào?
+Quy tắc 50/30/20 là gì?
+
+# Saving
+Quỹ khẩn cấp là gì?
+Tôi nên tiết kiệm bao nhiêu mỗi tháng?
+Làm sao để tiết kiệm hiệu quả?
+
+# Investing
+Đầu tư chứng khoán có rủi ro không?
+Tôi nên đầu tư vào đâu?
+Quỹ chỉ số là gì?
+Lãi kép hoạt động như thế nào?
+
+# Loans
+Thẻ tín dụng vs thẻ ghi nợ?
+Điểm tín dụng là gì?
+Làm sao để cải thiện điểm tín dụng?
+Lãi suất vay mua nhà thường là bao nhiêu?
+
+# Insurance
+Bảo hiểm nhân thọ có cần thiết không?
+Tôi cần bảo hiểm gì?
+Bảo hiểm y tế quan trọng như thế nào?
+
+# Retirement
+Khi nào tôi nên bắt đầu tiết kiệm cho nghỉ hưu?
+Tôi cần bao nhiêu tiền để nghỉ hưu?
+Quỹ hưu trí hoạt động như thế nào?
+
+# General
+Lạm phát là gì?
+Tài sản và nợ khác nhau như thế nào?
+Làm sao để đạt được tự do tài chính?

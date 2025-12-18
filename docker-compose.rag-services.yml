@@ -1,0 +1,113 @@
+# RAG Services Addition for docker-compose.yml
+# Add these services to your main docker-compose.yml
+
+  fin-ed:
+    build:
+      context: ./services/fin-ed
+      dockerfile: Dockerfile
+    container_name: fin-ed-service
+    environment:
+      # Database & Cache
+      DATABASE_URL: postgresql+asyncpg://finsight:${STRONG_PASSWORD}@postgres:5432/finsight
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://finsight:finsight123@rabbitmq:5672//
+      
+      # ONNX Models (768-dim embeddings, 512 max length reranker)
+      EMBEDDING_DIM: ${EMBEDDING_DIM:-768}
+      EMBEDDING_MODEL_PATH: /app/models/embedding-model.onnx
+      EMBEDDING_TOKENIZER_PATH: /app/models/embedding-tokenizer.json
+      RERANKER_MODEL_PATH: /app/models/reranker-model.onnx
+      RERANKER_TOKENIZER_PATH: /app/models/reranker-tokenizer.json
+      RERANKER_MAX_LENGTH: ${RERANKER_MAX_LENGTH:-512}
+      
+      # Retrieval Config
+      TOP_K: ${TOP_K:-8}
+      K_DENSE: ${K_DENSE:-50}
+      K_FTS: ${K_FTS:-30}
+      K_RERANK: ${K_RERANK:-20}
+      RRF_K: ${RRF_K:-60}
+      
+      # Filtering Thresholds
+      ZSCORE_THRESHOLD: ${ZSCORE_THRESHOLD:-0.0}
+      CLASSIFICATION_THRESHOLD: ${CLASSIFICATION_THRESHOLD:-0.65}
+      CLASSIFICATION_BORDERLINE_Z: ${CLASSIFICATION_BORDERLINE_Z:--0.5}
+      
+      # LLM Config (REQUIRED: Set in .env)
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      PRIMARY_MODEL: ${PRIMARY_MODEL:-gpt-4o-mini}
+      SECONDARY_MODEL: ${SECONDARY_MODEL:-gpt-4o}
+      TERTIARY_MODEL: ${TERTIARY_MODEL:-gpt-4o-mini}
+      MAX_CONTEXT_CHARS: ${MAX_CONTEXT_CHARS:-6000}
+      
+      # Document Processing
+      TEMP_UPLOAD_DIR: /app/temp
+      MAX_FILE_SIZE_MB: ${MAX_FILE_SIZE_MB:-50}
+    
+    ports:
+      - "8003:8003"
+    
+    volumes:
+      # ONNX models (download separately, mount read-only)
+      - ./services/fin-ed/app/models:/app/models:ro
+      # Temp directory for file uploads
+      - ./services/fin-ed/temp:/app/temp
+      # Source code (for development hot-reload)
+      - ./services/fin-ed/app:/app/app
+    
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    
+    restart: unless-stopped
+    
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8003/api/fin-ed/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  fin-ed-celery:
+    build:
+      context: ./services/fin-ed
+      dockerfile: Dockerfile
+    container_name: fin-ed-celery-worker
+    command: python start_celery_worker.py
+    environment:
+      # Same as fin-ed service
+      DATABASE_URL: postgresql+asyncpg://finsight:${STRONG_PASSWORD}@postgres:5432/finsight
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://finsight:finsight123@rabbitmq:5672//
+      EMBEDDING_DIM: ${EMBEDDING_DIM:-768}
+      EMBEDDING_MODEL_PATH: /app/models/embedding-model.onnx
+      EMBEDDING_TOKENIZER_PATH: /app/models/embedding-tokenizer.json
+      RERANKER_MODEL_PATH: /app/models/reranker-model.onnx
+      RERANKER_TOKENIZER_PATH: /app/models/reranker-tokenizer.json
+      TEMP_UPLOAD_DIR: /app/temp
+      CELERY_WORKER_NAME: fin-ed-worker-1
+      CELERY_WORKER_CONCURRENCY: ${CELERY_WORKER_CONCURRENCY:-2}
+    
+    volumes:
+      - ./services/fin-ed/app/models:/app/models:ro
+      - ./services/fin-ed/temp:/app/temp
+      - ./services/fin-ed/app:/app/app
+    
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    
+    restart: unless-stopped
+    
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.core.celery_app inspect ping || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3

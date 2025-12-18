@@ -1,0 +1,20 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install dependencies
+COPY requirements-eval.txt .
+RUN pip install --no-cache-dir -r requirements-eval.txt
+
+# Install prometheus_client if not in requirements
+RUN pip install --no-cache-dir prometheus_client asyncpg
+
+# Copy metrics exporter
+COPY prometheus_rag_metrics_exporter.py .
+
+# Expose metrics port
+EXPOSE 8004
+
+# Run exporter
+CMD ["python", "prometheus_rag_metrics_exporter.py"]
+

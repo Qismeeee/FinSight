@@ -1,0 +1,412 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg15
+    container_name: finsight-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-finsight}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-finsight}
+      # Per-service passwords for 99_update_passwords.sh init script
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}
+      BUDGET_DB_PASSWORD: ${BUDGET_DB_PASSWORD}
+      REPORT_DB_PASSWORD: ${REPORT_DB_PASSWORD}
+      FIN_ED_DB_PASSWORD: ${FIN_ED_DB_PASSWORD}
+      ORCHESTRATOR_DB_PASSWORD: ${ORCHESTRATOR_DB_PASSWORD}
+    ports:
+      - "5555:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./database/init-scripts:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-finsight} -d ${POSTGRES_DB:-finsight}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - backend
+
+  redis:
+    image: redis:7-alpine
+    container_name: finsight-redis
+    # ports: Internal only
+    #   - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - backend
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: finsight-rabbitmq
+    # ports: Internal only - management UI disabled in production
+    #   - "5672:5672"
+    #   - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-finsight}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - backend
+
+  orchestrator:
+    build:
+      context: ./services/orchestrator
+      dockerfile: Dockerfile
+    container_name: orchestrator-service
+    env_file:
+      - .env
+    environment:
+      # Orchestrator uses read-only access to all schemas for health checks/aggregation
+      DATABASE_URL: postgresql://${ORCHESTRATOR_DB_USER:-orchestrator_user}:${ORCHESTRATOR_DB_PASSWORD:-CHANGE_ME_ORCHESTRATOR}@postgres:5432/${POSTGRES_DB:-finsight}
+      # Internal service URLs (orchestrator routes requests, does not access DBs directly)
+      AUTH_SERVICE_URL: http://auth:8001
+      BUDGET_SERVICE_URL: http://budget:8002
+      FINED_SERVICE_URL: http://fin-ed:8003
+      REPORT_SERVICE_URL: http://report:8004
+      REDIS_URL: redis://redis:6379
+      SECRET_KEY: ${SECRET_KEY}
+      ALGORITHM: ${ALGORITHM:-HS256}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_REQUESTS_PER_MINUTE: ${RATE_LIMIT_REQUESTS_PER_MINUTE:-60}
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - frontend
+      - backend
+
+  auth:
+    build:
+      context: ./services/auth
+      dockerfile: Dockerfile
+    container_name: auth-service
+    environment:
+      # Per-service database user with schema-specific access
+      DATABASE_URL: postgresql+psycopg://${AUTH_DB_USER:-auth_user}:${AUTH_DB_PASSWORD:-CHANGE_ME_AUTH}@postgres:5432/${POSTGRES_DB:-finsight}
+      DB_SCHEMA: auth
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      SECRET_KEY: ${SECRET_KEY}
+      ALGORITHM: ${ALGORITHM:-HS256}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-1800}
+      DEFAULT_VIETNAMESE_LOCALE: ${DEFAULT_VIETNAMESE_LOCALE:-vi_VN}
+      TIMEZONE: ${TIMEZONE:-Asia/Ho_Chi_Minh}
+      CURRENCY_CODE: ${CURRENCY_CODE:-VND}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+    volumes:
+      - ./services/auth:/app
+      - auth_uploads:/app/uploads
+    ports:
+      - "8001:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - backend
+
+  budget:
+    build:
+      context: ./services/budget
+      dockerfile: Dockerfile
+    container_name: budget-service
+    environment:
+      # Per-service database user with schema-specific access
+      DATABASE_URL: postgresql+psycopg://${BUDGET_DB_USER:-budget_user}:${BUDGET_DB_PASSWORD:-CHANGE_ME_BUDGET}@postgres:5432/${POSTGRES_DB:-finsight}
+      DB_SCHEMA: budget
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      SECRET_KEY: ${SECRET_KEY}
+      ALGORITHM: ${ALGORITHM:-HS256}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-1800}
+      # Internal service URLs for cross-service API calls
+      AUTH_SERVICE_URL: http://auth:8001
+      FINED_SERVICE_URL: http://fin-ed:8003
+      BUDGET_SERVICE_URL: http://budget:8002
+      # Internal API key for service-to-service communication
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-internal-dev-key-change-in-prod}
+      VNPAY_TMN_CODE: ${VNPAY_TMN_CODE}
+      VNPAY_SECRET_KEY: ${VNPAY_SECRET_KEY}
+      VNPAY_PAYMENT_URL: ${VNPAY_PAYMENT_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+      VNPAY_API_URL: ${VNPAY_API_URL:-https://sandbox.vnpayment.vn/merchant_webapi/api/transaction}
+      VNPAY_RETURN_URL: ${VNPAY_RETURN_URL:-http://localhost:5173/payment/callback}
+      VNPAY_API_CALLBACK_URL: http://budget:8002/api/v1/vnpay/callback
+      DEFAULT_VIETNAMESE_LOCALE: ${DEFAULT_VIETNAMESE_LOCALE:-vi_VN}
+      TIMEZONE: ${TIMEZONE:-Asia/Ho_Chi_Minh}
+      CURRENCY_CODE: ${CURRENCY_CODE:-VND}
+      RECEIPT_STORAGE_PATH: ${RECEIPT_STORAGE_PATH:-./storage/receipts}
+      MAX_FILE_SIZE_MB: ${MAX_FILE_SIZE_MB:-10}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+    volumes:
+      - budget_receipts:/app/storage/receipts
+      - budget_models:/app/models
+    ports:
+      - "8002:8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - backend
+
+  fin-ed:
+    build:
+      context: ./services/fin-ed
+      dockerfile: Dockerfile
+    container_name: fin-ed-service
+    env_file:
+      - .env
+    environment:
+      # Per-service database user with schema-specific access
+      DATABASE_URL: postgresql+psycopg://${FIN_ED_DB_USER:-fin_ed_user}:${FIN_ED_DB_PASSWORD:-CHANGE_ME_FIN_ED}@postgres:5432/${POSTGRES_DB:-finsight}
+      DB_SCHEMA: fin_ed
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-finsight}:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      EMBEDDING_DIM: 768
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
+      VIETNAMESE_LLM_URL: http://host.docker.internal:11434
+      SECRET_KEY: ${SECRET_KEY}
+      ALGORITHM: ${ALGORITHM:-HS256}
+      ADMIN_API_KEY: ${ADMIN_API_KEY}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      # Telemetry
+      TELEMETRY_ENABLED: ${TELEMETRY_ENABLED:-false}
+      OTLP_ENDPOINT: http://jaeger:4317
+      SERVICE_NAME: fin-ed-service
+      # Rate limiting
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_REQUESTS_PER_MINUTE: ${RATE_LIMIT_REQUESTS_PER_MINUTE:-30}
+      # Text2SQL
+      TEXT2SQL_STATEMENT_TIMEOUT: ${TEXT2SQL_STATEMENT_TIMEOUT:-10}
+      # Service URLs (internal)
+      AUTH_SERVICE_URL: http://auth:8001
+      BUDGET_SERVICE_URL: http://budget:8002
+      # Internal API key for service-to-service communication
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-internal-dev-key-change-in-prod}
+    volumes:
+      - ./services/fin-ed:/app
+      - fined_uploads:/app/uploads
+      - ./uploads/docs:/app/uploads/docs:ro
+      - ./data:/app/data:ro  # Mount evaluation datasets
+      - ./results:/app/results  # Mount results directory
+      - ./knowledge:/knowledge:ro  # Mount knowledge docs for RAG ingestion
+    # Windows may block binding some ports (8003). Internal service-to-service still uses 8003.
+    ports:
+      - "8003:8003"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - backend
+
+  fin-ed-worker:
+    build:
+      context: ./services/fin-ed
+      dockerfile: Dockerfile
+    container_name: fin-ed-celery-worker
+    command: celery -A app.core.celery worker --loglevel=info --concurrency=2 --without-heartbeat --without-gossip --without-mingle
+    env_file:
+      - .env
+    environment:
+      # Per-service database user with schema-specific access
+      DATABASE_URL: postgresql+psycopg://${FIN_ED_DB_USER:-fin_ed_user}:${FIN_ED_DB_PASSWORD:-CHANGE_ME_FIN_ED}@postgres:5432/${POSTGRES_DB:-finsight}
+      DB_SCHEMA: fin_ed
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-finsight}:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      CELERY_BROKER_URL: amqp://${RABBITMQ_USER:-finsight}:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      EMBEDDING_DIM: 768
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      SECRET_KEY: ${SECRET_KEY}
+      ALGORITHM: ${ALGORITHM:-HS256}
+    volumes:
+      - ./services/fin-ed:/app
+      - fined_uploads:/app/uploads
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - backend
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.52
+    container_name: finsight-jaeger
+    ports:
+      - "16686:16686"  # Jaeger UI (optional - remove in strict production)
+      # OTLP ports internal only
+      # - "4317:4317"
+      # - "4318:4318"
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:16686/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - frontend
+      - backend
+
+  report:
+    build:
+      context: ./services/report
+      dockerfile: Dockerfile
+    container_name: report-service
+    environment:
+      # Per-service database user with schema-specific access
+      DATABASE_URL: postgresql+psycopg://${REPORT_DB_USER:-report_user}:${REPORT_DB_PASSWORD:-CHANGE_ME_REPORT}@postgres:5432/${POSTGRES_DB:-finsight}
+      DB_SCHEMA: report
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      SECRET_KEY: ${SECRET_KEY}
+      ALGORITHM: ${ALGORITHM:-HS256}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      # Internal service URLs for cross-service API calls (no direct DB access)
+      BUDGET_SERVICE_URL: http://budget:8002
+      AUTH_SERVICE_URL: http://auth:8001
+      # Internal API key for service-to-service communication
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-internal-dev-key-change-in-prod}
+    ports:
+      - "8004:8004"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - backend
+
+  prometheus:
+    image: prom/prometheus:v2.47.0
+    container_name: finsight-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheusdata:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.enable-lifecycle'
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - backend
+
+  rag-metrics-exporter:
+    build:
+      context: .
+      dockerfile: Dockerfile.metrics-exporter
+    container_name: finsight-rag-metrics-exporter
+    environment:
+      DATABASE_URL: postgresql://${FIN_ED_DB_USER:-fin_ed_user}:${FIN_ED_DB_PASSWORD:-CHANGE_ME_FIN_ED}@postgres:5432/${POSTGRES_DB:-finsight}
+      METRICS_PORT: "8004"
+    ports:
+      - "8005:8004"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8004/metrics || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+    networks:
+      - backend
+
+  grafana:
+    image: grafana/grafana:10.2.0
+    container_name: finsight-grafana
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafanadata:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning
+    depends_on:
+      - prometheus
+      - rag-metrics-exporter
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:3000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - backend
+
+volumes:
+  pgdata:
+  redisdata:
+  rabbitmqdata:
+  auth_uploads:
+  budget_receipts:
+  budget_models:
+  fined_uploads:
+  prometheusdata:
+  grafanadata:
+
+networks:
+  frontend:
+    driver: bridge
+  backend:
+    driver: bridge
+    # Removed internal: true to allow external internet access for LLM/embedding API calls

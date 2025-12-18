@@ -1,0 +1,43 @@
+# Development override file - exposes all ports for local debugging
+# Usage: docker-compose -f docker-compose.yml -f docker-compose.dev.yml up
+
+services:
+  postgres:
+    ports:
+      - "5555:5432"
+
+  redis:
+    ports:
+      - "6379:6379"
+
+  rabbitmq:
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+
+  auth:
+    ports:
+      - "8001:8001"
+
+  budget:
+    ports:
+      - "8002:8002"
+
+  fin-ed:
+    ports:
+      - "8003:8003"
+
+  report:
+    ports:
+      - "8004:8004"
+
+  jaeger:
+    ports:
+      - "16686:16686"
+      - "4317:4317"
+      - "4318:4318"
+
+  orchestrator:
+    environment:
+      ENVIRONMENT: development
+      RATE_LIMIT_ENABLED: "false"

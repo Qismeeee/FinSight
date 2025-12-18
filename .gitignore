@@ -1,0 +1,112 @@
+# Node
+node_modules/
+dist/
+build/
+.cache/
+.next/
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+env/
+venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Data / artifacts lớn
+uploads/
+results/
+knowledge/
+data/raw/
+*.pdf
+*.ppt*
+*.doc*
+*.zip
+*.tar
+*.tar.gz
+*.ipynb_checkpoints/
+
+# Docker & misc
+pgdata/
+redisdata/
+rabbitmqdata/
+grafanadata/
+prometheusdata/
+
+models/embeddings/
+models/reranker/
+models/docling/
+models/docling-full/
+
+# Node / frontend build
+frontend/node_modules/
+frontend/dist/
+frontend/playwright-report/
+frontend/test-results.json
+frontend/bun.lockb
+
+# Python cache & venv
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+env/
+venv/
+
+# Dữ liệu / model nặng
+models/
+knowledge/
+uploads/
+data/rag/
+data/uploads/
+results/
+
+# File tạm / báo cáo nặng
+*.log
+*.zip
+*.tar
+*.tar.gz
+*.ppt*
+*.doc*
+*.pdf
+FinSight_Evaluation_Complete.xlsx
+
+# Docker / DB / monitoring data (nếu có)
+pgdata/
+redisdata/
+rabbitmqdata/
+grafanadata/
+prometheusdata/
+
+# Model / ONNX / weights
+*.onnx
+*.onnx_data
+*.safetensors
+*.bin
+*.pkl
+
+services/fin-ed/app/models/
+services/fin-ed/temp_embedding_*/
+services/fin-ed/temp_reranker_*/
+services/fin-ed/temp_embedding_default_onnx/
+services/fin-ed/temp_reranker_bge_onnx/
+models/
+
+# models/
+# services/fin-ed/temp_embedding_bge_onnx/
+# services/fin-ed/app/models/
+# *.onnx
+# *.onnx_data
+# *.safetensors
+# *.bin
+# *.pkl

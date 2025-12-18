@@ -1,0 +1,39 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  - job_name: 'orchestrator'
+    static_configs:
+      - targets: ['orchestrator:8000']
+    metrics_path: /metrics
+
+  - job_name: 'budget'
+    static_configs:
+      - targets: ['budget:8002']
+    metrics_path: /metrics
+
+  - job_name: 'fin-ed'
+    static_configs:
+      - targets: ['fin-ed:8003']
+    metrics_path: /metrics
+
+  - job_name: 'report'
+    static_configs:
+      - targets: ['report:8004']
+    metrics_path: /metrics
+
+  - job_name: 'auth'
+    static_configs:
+      - targets: ['auth:8001']
+    metrics_path: /metrics
+
+  - job_name: 'rag-metrics-exporter'
+    static_configs:
+      - targets: ['rag-metrics-exporter:8004']
+    metrics_path: /metrics
+    scrape_interval: 30s
